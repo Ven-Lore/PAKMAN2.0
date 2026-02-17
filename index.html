@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pac-Man Game</title>
+
+<style>
+body {
+    font-family: Arial;
+    text-align: center;
+    background: #000;
+    color: #fff;
+    margin:0;
+}
+
+canvas {
+    background: #000;
+    display: block;
+    margin: 20px auto;
+    max-width: 95vw;
+}
+
+.screen { display:none; }
+.screen.active { display:block; }
+
+#mobileControls button{
+    font-size:24px;
+    padding:12px 18px;
+    margin:6px;
+}
+
+#gameOverOverlay {
+    position:absolute;
+    top:0; left:0;
+    width:100%; height:100%;
+    background:rgba(0,0,0,0.8);
+    color:yellow;
+    font-size:2em;
+    display:flex;
+    justify-content:center;
+    align-items:center;
+    display:none;
+}
+#gameOverOverlay.active{ display:flex; }
+</style>
+</head>
+
+<body>
+
+<!-- LOGIN -->
+<div id="loginScreen" class="screen active">
+    <h1>Login</h1>
+    <input type="text" id="username" placeholder="Enter username">
+    <button onclick="login()">Login</button>
+</div>
+
+<!-- MENU -->
+<div id="menuScreen" class="screen">
+    <h1>Menu</h1>
+    <p>User: <span id="currentUser"></span></p>
+    <p>Device: <span id="deviceType"></span></p>
+    <button onclick="startGame()">Start Game</button>
+    <button onclick="logout()">Logout</button>
+</div>
+
+<!-- GAME -->
+<div id="gameScreen" class="screen">
+    <h2>Score: <span id="score">0</span></h2>
+    <canvas id="gameCanvas"></canvas>
+
+    <div id="mobileControls" style="display:none;">
+        <button onclick="setDirection('up')">⬆</button><br>
+        <button onclick="setDirection('left')">⬅</button>
+        <button onclick="setDirection('down')">⬇</button>
+        <button onclick="setDirection('right')">➡</button>
+    </div>
+
+    <div id="gameOverOverlay">Game Over</div>
+    <button onclick="backToMenu()">Back to Menu</button>
+</div>
+
+<script>
+let currentUser=null;
+let score=0;
+let isMobileUser=/Android|iPhone|iPad|iPod|Opera Mini|IEMobile|WPDesktop/i.test(navigator.userAgent);
+
+const canvas=document.getElementById("gameCanvas");
+const ctx=canvas.getContext("2d");
+
+const rows=20;
+const cols=20;
+let tileSize;
+
+function resizeCanvas(){
+    let size=Math.min(window.innerWidth*0.95,600);
+    canvas.width=size;
+    canvas.height=size;
+    tileSize=canvas.width/cols;
+}
+resizeCanvas();
+window.addEventListener("resize",resizeCanvas);
+
+let mazeTemplate=[
+"####################",
+"#........##........#",
+"#.####.#.##.#.####.#",
+"#..................#",
+"#.####.#.####.#.####",
+"#......#....#.#....#",
+"######.####.#.######",
+"#........##........#",
+"#.####.#.##.#.####.#",
+"#......#....#......#",
+"#.####.######.####.#",
+"#..................#",
+"#.####.#.####.#.####",
+"#......#....#.#....#",
+"######.####.#.######",
+"#........##........#",
+"#.####.#.##.#.####.#",
+"#..................#",
+"#........##........#",
+"####################"
+];
+
+let maze;
+let pacman;
+let pacmanDir=null;
+let ghosts;
+let ghostTimer=0;
+
+/* SCREENS */
+function switchScreen(id){
+    document.querySelectorAll(".screen").forEach(s=>s.classList.remove("active"));
+    document.getElementById(id).classList.add("active");
+}
+
+/* LOGIN */
+function login(){
+    const user=document.getElementById("username").value.trim();
+    if(!user) return;
+    currentUser=user;
+    document.getElementById("currentUser").textContent=user;
+    document.getElementById("deviceType").textContent=isMobileUser?"Mobile 📱":"Desktop 💻";
+    switchScreen("menuScreen");
+}
+
+function logout(){
+    switchScreen("loginScreen");
+}
+
+/* START GAME */
+function startGame(){
+    score=0;
+    document.getElementById("score").textContent=score;
+
+    maze=JSON.parse(JSON.stringify(mazeTemplate));
+    pacman={x:1,y:1};
+    pacmanDir=null;
+
+    ghosts=[
+        {x:18,y:18},
+        {x:18,y:1},
+        {x:1,y:18},
+        {x:10,y:10}
+    ];
+
+    document.getElementById("mobileControls").style.display=
+        isMobileUser?"block":"none";
+
+    switchScreen("gameScreen");
+    gameLoop();
+}
+
+/* DRAW */
+function drawMaze(){
+    for(let r=0;r<rows;r++){
+        for(let c=0;c<cols;c++){
+            if(maze[r][c]==="#"){
+                ctx.fillStyle="blue";
+                ctx.fillRect(c*tileSize,r*tileSize,tileSize,tileSize);
+            }
+            if(maze[r][c]==="."){
+                ctx.fillStyle="white";
+                ctx.beginPath();
+                ctx.arc(c*tileSize+tileSize/2,
+                        r*tileSize+tileSize/2,
+                        tileSize/8,0,Math.PI*2);
+                ctx.fill();
+            }
+        }
+    }
+}
+
+function drawPacman(){
+    ctx.fillStyle="yellow";
+    ctx.beginPath();
+    ctx.arc(pacman.x*tileSize+tileSize/2,
+            pacman.y*tileSize+tileSize/2,
+            tileSize/2.5,0.2*Math.PI,1.8*Math.PI);
+    ctx.lineTo(pacman.x*tileSize+tileSize/2,
+               pacman.y*tileSize+tileSize/2);
+    ctx.fill();
+}
+
+function drawGhosts(){
+    ghosts.forEach(g=>{
+        ctx.fillStyle="red";
+        ctx.beginPath();
+        ctx.arc(g.x*tileSize+tileSize/2,
+                g.y*tileSize+tileSize/2,
+                tileSize/2.5,0,Math.PI*2);
+        ctx.fill();
+    });
+}
+
+/* CONTROLS */
+function setDirection(dir){ pacmanDir=dir; }
+
+document.addEventListener("keydown",e=>{
+    const dirs={ArrowUp:"up",ArrowDown:"down",ArrowLeft:"left",ArrowRight:"right"};
+    if(dirs[e.key]) pacmanDir=dirs[e.key];
+});
+
+/* UPDATE PACMAN */
+function updatePacman(){
+    if(!pacmanDir) return;
+
+    let newX=pacman.x;
+    let newY=pacman.y;
+
+    if(pacmanDir==="up") newY--;
+    if(pacmanDir==="down") newY++;
+    if(pacmanDir==="left") newX--;
+    if(pacmanDir==="right") newX++;
+
+    if(maze[newY] && maze[newY][newX]!=="#"){
+        pacman.x=newX;
+        pacman.y=newY;
+
+        if(maze[newY][newX]==="."){
+            maze[newY]=maze[newY].substring(0,newX)+" "+maze[newY].substring(newX+1);
+            score+=10;
+            document.getElementById("score").textContent=score;
+        }
+    }
+
+    pacmanDir=null;
+    checkCollision();
+}
+
+/* GHOSTS */
+function moveGhosts(){
+    ghostTimer++;
+    if(ghostTimer%10!==0) return;
+
+    ghosts.forEach(g=>{
+        let dirs=[[0,-1],[0,1],[-1,0],[1,0]];
+        let possible=dirs.filter(d=>{
+            let nx=g.x+d[0];
+            let ny=g.y+d[1];
+            return maze[ny] && maze[ny][nx]!=="#";
+        });
+
+        if(possible.length){
+            let m=possible[Math.floor(Math.random()*possible.length)];
+            g.x+=m[0];
+            g.y+=m[1];
+        }
+    });
+
+    checkCollision();
+}
+
+/* COLLISION */
+function checkCollision(){
+    ghosts.forEach(g=>{
+        if(g.x===pacman.x && g.y===pacman.y){
+            document.getElementById("gameOverOverlay").classList.add("active");
+            setTimeout(()=>switchScreen("menuScreen"),2000);
+        }
+    });
+}
+
+/* LOOP */
+function gameLoop(){
+    if(!document.getElementById("gameScreen").classList.contains("active")) return;
+
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    drawMaze();
+    updatePacman();
+    drawPacman();
+    moveGhosts();
+    drawGhosts();
+
+    requestAnimationFrame(gameLoop);
+}
+</script>
+
+</body>
+</html>
